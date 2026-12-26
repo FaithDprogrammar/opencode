@@ -1,8 +1,10 @@
 export * as ClaudeIO from "./io.js"
 
-import type { Options } from "@anthropic-ai/claude-agent-sdk"
+import type { Options, SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk"
 import type { Transport } from "@modelcontextprotocol/client"
 import type { StdioServerParameters } from "@modelcontextprotocol/client/stdio"
+import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
+import { spawn } from "node:child_process"
 import { readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { which } from "../../../../util/which.js"
@@ -11,7 +13,7 @@ import { ClaudeSDK } from "./sdk.js"
 
 // Everything that reaches outside opencode. Tests swap it for a fake `claude`.
 export interface Interface {
-  // Undefined uses the SDK's own spawn
+  // Undefined uses the SDK's own spawn (or spawnFor on Windows batch launchers)
   readonly spawn?: Options["spawnClaudeCodeProcess"]
   readonly which: () => string | undefined
   // Before our isolation settings
@@ -56,6 +58,80 @@ export const real: Interface = {
     const { StdioClientTransport } = await import("@modelcontextprotocol/client/stdio")
     return new StdioClientTransport(server)
   },
+}
+
+// Node and Bun reject spawning .cmd/.bat launchers directly with EINVAL.
+// Keep native binaries and other platforms on the SDK's own spawn so it preserves stderr capture and debug files.
+export function spawnFor(executable: string): Options["spawnClaudeCodeProcess"] {
+  if (process.platform !== "win32" || !/\.(?:cmd|bat)$/i.test(executable)) return undefined
+  return spawnBatch
+}
+
+function spawnBatch(options: SpawnOptions): SpawnedProcess {
+  const proc = CrossSpawnSpawner.spawn(options.command, options.args, {
+    cwd: options.cwd,
+    env: options.env,
+    // The SDK never reads stderr from a custom SpawnedProcess, so an unread pipe would block once full.
+    stdio: ["pipe", "pipe", "ignore"],
+    windowsHide: true,
+  })
+  let killed = false
+  const kill = (signal: NodeJS.Signals) => {
+    if (proc.exitCode !== null || proc.signalCode !== null) return false
+    if (killed) return true
+    const pid = proc.pid
+    if (pid === undefined) {
+      killed = proc.kill(signal)
+      return killed
+    }
+    killed = true
+    // Killing cmd.exe alone orphans the child process it started and keeps stdout open.
+    const fallback = () => {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill(signal)
+    }
+    const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    })
+    killer.once("error", fallback)
+    killer.once("exit", (code) => {
+      if (code !== 0) fallback()
+    })
+    killer.unref()
+    return true
+  }
+  // Handle abort here instead of passing signal to spawn, which would kill cmd.exe before taskkill /T walks its tree.
+  const onAbort = () => {
+    kill("SIGKILL")
+  }
+  const cleanup = () => options.signal.removeEventListener("abort", onAbort)
+  proc.once("exit", cleanup)
+  proc.once("error", cleanup)
+  if (options.signal.aborted) onAbort()
+  if (!options.signal.aborted) options.signal.addEventListener("abort", onAbort, { once: true })
+  return {
+    stdin: proc.stdin!,
+    stdout: proc.stdout!,
+    get killed() {
+      return killed || proc.killed
+    },
+    get exitCode() {
+      return proc.exitCode
+    },
+    get signalCode() {
+      return proc.signalCode
+    },
+    kill,
+    on: (event, listener) => {
+      proc.on(event, listener)
+    },
+    once: (event, listener) => {
+      proc.once(event, listener)
+    },
+    off: (event, listener) => {
+      proc.off(event, listener)
+    },
+  }
 }
 
 class WorkerUnavailableError extends Error {}
