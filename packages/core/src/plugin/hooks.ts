@@ -35,8 +35,13 @@ interface Failures extends Record<keyof Domains, unknown> {
 
 const MESSAGE_HOOKS = new Set<PropertyKey>(["context", "compaction", "generate", "title"])
 
+export interface RegisterOptions extends ModelHookOptions {
+  /** Runs after normal hooks, including ones registered later. */
+  readonly last?: boolean
+}
+
 type Callback<Event, Error> = (event: Event) => Effect.Effect<void, Error>
-type Entry = { readonly callback: Function; readonly options?: ModelHookOptions }
+type Entry = { readonly callback: Function; readonly options?: RegisterOptions }
 
 const eventProviderID = (event: unknown) => {
   if (typeof event !== "object" || event === null || !("model" in event)) return undefined
@@ -55,7 +60,7 @@ export interface Interface {
     domain: Domain,
     name: Name,
     callback: Callback<Domains[Domain][Name], Failures[Domain][Name]>,
-    options?: ModelHookOptions,
+    options?: RegisterOptions,
   ) => Effect.Effect<State.Registration, never, Scope.Scope>
   readonly trigger: <Domain extends keyof Domains, Name extends keyof Domains[Domain] & keyof Failures[Domain]>(
     domain: Domain,
@@ -78,7 +83,12 @@ const layer = Layer.effect(
         const id = key(domain, name)
         let active = true
         const entry = { callback, options }
-        callbacks.set(id, [...(callbacks.get(id) ?? []), entry])
+        const current = callbacks.get(id) ?? []
+        const index = options?.last ? -1 : current.findIndex((item) => item.options?.last)
+        callbacks.set(
+          id,
+          index === -1 ? [...current, entry] : [...current.slice(0, index), entry, ...current.slice(index)],
+        )
         const dispose = Effect.sync(() => {
           if (!active) return
           active = false

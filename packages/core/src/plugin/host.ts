@@ -613,7 +613,8 @@ export const makeFactory = Effect.fn("PluginHost.makeFactory")(function* (plugin
         ),
     },
     session: {
-      hook: (name, callback, options) => hooks.register("session", name, callback, options),
+      hook: (name, callback, options) =>
+        hooks.register("session", name, callback, options ? { ...options, last: false } : undefined),
       list: sessions.list,
       create: (input) =>
         sessions.create({

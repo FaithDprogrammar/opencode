@@ -690,6 +690,21 @@ describe("ClaudeAgentPlugin session hooks", () => {
       yield* addPlugin(FakeIO.make({ claude: FakeClaude.make([]) }))
       yield* addAgents
       const hooks = yield* PluginHooks.Service
+      // User plugins load after the built-in provider, including hooks scoped to claude-agent.
+      yield* hooks.register("session", "context", (event) =>
+        Effect.sync(() => {
+          event.system.push(SystemPart.make("PLUGIN-PART"))
+        }),
+      )
+      yield* hooks.register(
+        "session",
+        "context",
+        (event) =>
+          Effect.sync(() => {
+            event.system.push(SystemPart.make("SCOPED-PART"))
+          }),
+        { providerID: ClaudeProvider.ID },
+      )
       const event = hookEvent((yield* newSession).id)
       event.system = [
         SystemPart.make("OPENCODE-PROMPT"),
@@ -707,10 +722,11 @@ describe("ClaudeAgentPlugin session hooks", () => {
             },
           },
         },
-        SystemPart.make("PLUGIN-PART"),
       ]
       const context = yield* hooks.trigger("session", "context", event)
-      expect(context.options[ClaudeSystemPrompt.INSTRUCTIONS_OPTION]).toBe("SKILLS\n\nTEMPORARY\n\nENTRY\n\nPLUGIN-PART")
+      expect(context.options[ClaudeSystemPrompt.INSTRUCTIONS_OPTION]).toBe(
+        "SKILLS\n\nTEMPORARY\n\nENTRY\n\nPLUGIN-PART\n\nSCOPED-PART",
+      )
     }),
   )
 

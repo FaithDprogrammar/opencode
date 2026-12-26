@@ -114,6 +114,7 @@ import BrowserPlugin from "@opencode/plugin-browser"
 import { BrowserTunnelHost } from "@opencode/plugin-browser/experimental/tunnel-host"
 import { BrowserTunnelGateway } from "../experimental/browser-tunnel.js"
 import { CommandPlugin } from "./command.js"
+import { PluginHooks } from "./hooks.js"
 import { IdentityPlugin } from "./identity.js"
 import { ForkNoticePlugin } from "./fork-notice.js"
 import { HomeMemoryPlugin } from "./home-memory.js"
@@ -184,6 +185,7 @@ const nodes = [
   Mcp.node,
   Npm.node,
   Permission.node,
+  PluginHooks.node,
   Form.node,
   ProviderRefresh.node,
   Reference.node,
