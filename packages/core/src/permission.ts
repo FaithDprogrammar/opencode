@@ -89,7 +89,7 @@ export class DeclinedError extends Schema.TaggedError<DeclinedError>()("Permissi
 
 export class CancelledError extends Schema.TaggedError<CancelledError>()("Permission.CancelledError", {}) {
   override get message() {
-    return "Permission request cancelled because the location shut down."
+    return InteractionSettlement.PERMISSION_SHUTDOWN_MESSAGE
   }
 }
 

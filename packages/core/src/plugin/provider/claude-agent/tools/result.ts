@@ -108,3 +108,18 @@ export function collect(prompt: LanguageModelV3Prompt, start: number) {
   }
   return { results, end, aborted }
 }
+
+/** Whether the latest non-user run in `prompt.slice(start)` is tool results stopped only by a location reload. */
+export function endedWithReload(prompt: LanguageModelV3Prompt, start: number) {
+  const missed = prompt.slice(start)
+  const groups = Fingerprint.groups(missed)
+  const last = groups.findLastIndex((group) => group.role !== "user")
+  if (last < 0 || groups[last]!.role !== "tool") return false
+  const before = groups.slice(0, last).findLastIndex((group) => group.role !== "tool")
+  const flags = groups
+    .slice(before + 1, last + 1)
+    .flatMap((group) => missed.slice(group.start, group.end))
+    .flatMap((message) => (message.role === "tool" ? message.content : []))
+    .flatMap((part) => (part.type === "tool-result" ? [part.providerOptions?.[Provider.ID.claudeAgent]] : []))
+  return flags.some((flag) => flag?.toolReloaded === true) && !flags.some((flag) => flag?.toolAborted === true)
+}

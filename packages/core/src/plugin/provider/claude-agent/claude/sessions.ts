@@ -24,6 +24,8 @@ import { ToolResult } from "../tools/result.js"
 
 export const HANDOVER_MS = 10_000
 export const IDLE_MS = 5 * 60_000
+const CONTINUE_AFTER_RELOAD =
+  "The location reloaded while you were working. The user did not stop the turn or reject the tool use. Continue from where you left off without repeating completed work."
 
 export interface Request {
   // Only primary calls have one. Side calls run in a throwaway process.
@@ -269,7 +271,11 @@ export function registry() {
     ) {
       // Validate before opening a process: a rejected rebuild must not pair an empty process with the old record.
       const content = yield* attemptSync(() => {
-        if (request.sessionID || entry.record) return CatchUp.content(request.prompt, continuation?.end ?? start)
+        if (request.sessionID || entry.record) {
+          const notice =
+            request.sessionID && ToolResult.endedWithReload(request.prompt, start) ? CONTINUE_AFTER_RELOAD : undefined
+          return CatchUp.content(request.prompt, continuation?.end ?? start, notice)
+        }
         return ConvertToClaudeMessage.content(request.prompt)
       })
       const live = yield* open(entry, request)

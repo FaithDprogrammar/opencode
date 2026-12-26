@@ -5,21 +5,35 @@ import type { Context } from "@opencode/plugin/effect/plugin"
 import type { SessionRequest, SessionRequestMessage } from "@opencode/plugin/effect/session"
 import { Effect, Schema } from "effect"
 import { Config } from "../../../config.js"
+import { InteractionSettlement } from "../../../session/interaction-settlement.js"
 import { RequestKind } from "./language-model/request-kind.js"
 import { ClaudeProvider } from "./provider.js"
 
 // OpenCode records stopped tools (including a plain permission rejection) with this structured error.
-const isAborted = Schema.is(Schema.Struct({ error: Schema.Struct({ type: Schema.Literal("aborted") }) }))
+const isAborted = Schema.is(
+  Schema.Struct({
+    error: Schema.Struct({
+      type: Schema.Literal("aborted"),
+      message: Schema.optional(Schema.String),
+    }),
+  }),
+)
 
 // Hooks see provider metadata as `providerMetadata`.
 type ToolResultPart = Extract<SessionRequestMessage["content"][number], { readonly type: "tool-result" }>
 
 const flagToolError = (part: ToolResultPart): ToolResultPart => {
   if (part.result.type !== "error") return part
+  const value = part.result.value
+  const aborted = isAborted(value)
+  // A location reload cancels pending interactions as aborted, but the turn continues on the new location.
+  const reloaded =
+    aborted && value.error.message !== undefined && InteractionSettlement.isShutdownMessage(value.error.message)
   const flags = {
     ...part.providerMetadata?.[ClaudeProvider.ID],
     toolError: true,
-    toolAborted: isAborted(part.result.value),
+    toolAborted: aborted && !reloaded,
+    ...(reloaded ? { toolReloaded: true } : {}),
   }
   return { ...part, providerMetadata: { ...part.providerMetadata, [ClaudeProvider.ID]: flags } }
 }

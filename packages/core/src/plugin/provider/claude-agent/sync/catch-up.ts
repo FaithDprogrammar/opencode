@@ -4,7 +4,11 @@ import type { LanguageModelV3Prompt } from "@ai-sdk/provider"
 import { ConvertToClaudeMessage } from "../language-model/convert-to-claude-message.js"
 import { Fingerprint } from "./fingerprint.js"
 
-export function content(prompt: LanguageModelV3Prompt, start = 0): ConvertToClaudeMessage.ContentBlock[] {
+export function content(
+  prompt: LanguageModelV3Prompt,
+  start = 0,
+  notice?: string,
+): ConvertToClaudeMessage.ContentBlock[] {
   const missed = prompt.slice(start)
   const end = Fingerprint.groups(missed).findLast((group) => group.role !== "user")?.end ?? 0
   const blocks: ConvertToClaudeMessage.ContentBlock[] = []
@@ -16,6 +20,7 @@ export function content(prompt: LanguageModelV3Prompt, start = 0): ConvertToClau
     blocks.push(...ConvertToClaudeMessage.content(missed.slice(0, end)))
     blocks.push({ type: "text", text: "</conversation-checkpoint>" })
   }
+  if (notice) blocks.push({ type: "text", text: notice })
   blocks.push(...ConvertToClaudeMessage.content(missed.slice(end)))
   return blocks
 }

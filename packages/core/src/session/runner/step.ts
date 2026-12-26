@@ -10,6 +10,7 @@ import { Tool } from "../../tool.js"
 import { ToolOutput } from "../../tool-output.js"
 import { StepFailedError } from "../error.js"
 import { SessionEvent } from "../event.js"
+import { InteractionSettlement } from "../interaction-settlement.js"
 import { SessionMessage } from "../message.js"
 import { SessionModelRequest } from "../model-request.js"
 import { SessionSchema } from "../schema.js"
@@ -69,6 +70,7 @@ interface Input {
 }
 
 const TOOLS_INTERRUPTED = { type: "aborted", message: "Tool execution interrupted" } as const
+const TOOLS_SHUTDOWN = { type: "aborted", message: InteractionSettlement.TOOL_SHUTDOWN_MESSAGE } as const
 const STEP_INTERRUPTED = { type: "aborted", message: "Step interrupted" } as const
 const RESULT_MISSING = { type: "tool.result-missing", message: "Provider did not return a tool result" } as const
 
@@ -355,13 +357,24 @@ export const make = Effect.gen(function* () {
             message: interaction.message,
           })
         const interrupted = tools.interactions.length > 0 || streamInterrupted || tools.interrupted
-        const toolFailure = interrupted
-          ? TOOLS_INTERRUPTED
-          : tools.failure !== undefined
-            ? toSessionError(Cause.squash(tools.failure))
-            : recorded.providerFailed
-              ? TOOLS_INTERRUPTED
-              : undefined
+        // Siblings stopped only because a location shutdown cancelled a pending interaction continue on reload.
+        const locationShutdown =
+          Exit.isSuccess(stream) &&
+          !recorded.providerFailed &&
+          !Exit.hasInterrupts(joined) &&
+          input.interruption?.() === undefined &&
+          input.isLocationClosed() &&
+          tools.interactions.length > 0 &&
+          !tools.interactions.some((interaction) => interaction.user)
+        const toolFailure = locationShutdown
+          ? TOOLS_SHUTDOWN
+          : interrupted
+            ? TOOLS_INTERRUPTED
+            : tools.failure !== undefined
+              ? toSessionError(Cause.squash(tools.failure))
+              : recorded.providerFailed
+                ? TOOLS_INTERRUPTED
+                : undefined
         if (toolFailure) yield* publisher.failUnsettledTools(toolFailure)
         if (interrupted) yield* publisher.failAssistant(STEP_INTERRUPTED)
 
@@ -435,7 +448,7 @@ function classifyInteraction(error: SessionModelRequest.InteractionError, closed
   if (error._tag === "Permission.DeclinedError") return { user: true, message: "The user declined this tool call" }
   if (error._tag === "Permission.CancelledError") return { user: false, message: error.message }
   // Questions use the same error for a dismissal and for a form closed by shutdown.
-  if (closed) return { user: false, message: "Interaction cancelled because the location shut down" }
+  if (closed) return { user: false, message: InteractionSettlement.INTERACTION_SHUTDOWN_MESSAGE }
   return { user: true, message: error.message }
 }
 

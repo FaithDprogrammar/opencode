@@ -5,6 +5,19 @@ import type { Form } from "../form.js"
 import type { Permission } from "../permission.js"
 import type { SessionSchema } from "./schema.js"
 
+export const PERMISSION_SHUTDOWN_MESSAGE = "Permission request cancelled because the location shut down."
+export const INTERACTION_SHUTDOWN_MESSAGE = "Interaction cancelled because the location shut down"
+export const TOOL_SHUTDOWN_MESSAGE = "Tool execution interrupted because the location shut down"
+
+const SHUTDOWN_MESSAGES = [PERMISSION_SHUTDOWN_MESSAGE, INTERACTION_SHUTDOWN_MESSAGE, TOOL_SHUTDOWN_MESSAGE]
+
+/** Whether an aborted tool error message came from a Location shutting down rather than a user stop. */
+export const isShutdownMessage = (message: string) =>
+  // publish-stream-event appends ` (sessionID: ...)` to aborted subagent calls.
+  SHUTDOWN_MESSAGES.some(
+    (reason) => message === reason || (message.startsWith(`${reason} (sessionID: `) && message.endsWith(")")),
+  )
+
 /**
  * Settles the in-memory interactions a Session leaves behind, the way a Location's close does.
  * Form and Permission entries are per-Location caches, so a Session that is deleted or moves away
